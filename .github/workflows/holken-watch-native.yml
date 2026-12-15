@@ -21,13 +21,19 @@ jobs:
           apt-get install -y --no-install-recommends python3
       - run: python3 Tools/test_holken_watch.py
   watch-simulator:
+    needs: state-tests
     runs-on: xcode-27
     timeout-minutes: 90
+    env:
+      DERIVED_DATA: ${{ runner.temp }}/holken-derived
+      SOURCE_PACKAGES: ${{ runner.temp }}/holken-packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Check Xcode and watchOS SDK
+        id: sdk
         shell: bash
         run: |
+          set -euo pipefail
           for candidate in /Applications/Xcode_27.1.app /Applications/Xcode_27.2.app /Applications/Xcode_27.0.app; do
             if [ -d "$candidate/Contents/Developer" ]; then
               sudo xcode-select -s "$candidate/Contents/Developer"
@@ -37,20 +43,68 @@ jobs:
           xcodebuild -version
           major=$(xcodebuild -version | awk '/^Xcode / {split($2,a,"."); print a[1]}')
           test "${major:-0}" -ge 27 || { echo 'Xcode 27+ is required on this runner'; exit 1; }
-          xcrun --sdk watchsimulator --show-sdk-version
-      - name: Build unsigned WatchApp for simulator
+          sdk=$(xcrun --sdk watchsimulator --show-sdk-version)
+          arch=$(uname -m)
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
+          echo "xcode=$(xcodebuild -version | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available
+      - name: Restore Swift package downloads
+        id: packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.SOURCE_PACKAGES }}
+          key: holken-spm-${{ runner.os }}-${{ steps.sdk.outputs.arch }}-${{ steps.sdk.outputs.xcode }}-${{ hashFiles('Package.resolved', 'HomeAssistant.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Resolve pinned packages
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project HomeAssistant.xcodeproj -scheme WatchApp \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES" \
+            -derivedDataPath "$DERIVED_DATA" | tee holken-resolve.log
+      - name: Save Swift package downloads
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.SOURCE_PACKAGES }}
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+      - name: Build unsigned WatchApp for native simulator architecture
         shell: bash
         run: |
           set -o pipefail
           xcodebuild -project HomeAssistant.xcodeproj \
             -scheme WatchApp -configuration Debug \
             -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES" \
+            -disableAutomaticPackageResolution \
+            -resultBundlePath "$RUNNER_TEMP/holken-build.xcresult" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build | tee holken-watch-build.log
-      - name: Upload build log
+      - name: Package verified simulator app
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find "$DERIVED_DATA/Build/Products/Debug-watchsimulator" -maxdepth 1 -name 'HomeAssistant-WatchApp.app' -print -quit)
+          test -n "$app"
+          test -f "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
+          ditto -c -k --keepParent "$app" holken-watch-simulator.zip
+      - name: Upload simulator app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: holken-watch-simulator
+          path: holken-watch-simulator.zip
+          if-no-files-found: error
+      - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: holken-watch-build-log
-          path: holken-watch-build.log
+          path: |
+            holken-resolve.log
+            holken-watch-build.log
+            ${{ runner.temp }}/holken-build.xcresult
           if-no-files-found: ignore
