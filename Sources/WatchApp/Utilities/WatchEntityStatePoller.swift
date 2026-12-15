@@ -60,8 +60,8 @@ final class WatchEntityStatePoller {
             self?.updateStaleness()
             self?.fetch()
         }
-        // Hand over what's already known (and the cleared staleness) before the first fetch answers,
-        // so a screen coming back stops showing a stale badge it has just outgrown.
+        // A returning screen is pending until its first fresh response. Never present an old
+        // snapshot as fresh simply because the poller restarted.
         notify()
         fetch()
     }

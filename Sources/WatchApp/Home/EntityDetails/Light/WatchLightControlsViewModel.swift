@@ -95,6 +95,8 @@ final class WatchLightControlsViewModel: ObservableObject {
             guard let self else { return }
             if let entity = snapshot.entity {
                 apply(entity: entity)
+            } else {
+                entity = nil
             }
             isStale = snapshot.isStale
         }

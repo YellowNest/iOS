@@ -10,6 +10,9 @@ row = watch / "Home/MagicItemRow/WatchMagicViewRow.swift"
 source = row.read_text()
 model = source.split("enum HolkenWatchPower: Equatable {", 1)[1]
 model = "enum HolkenWatchPower: Equatable {" + model.split("\nextension HolkenWatchPower {", 1)[0]
+room_source = (watch / "Home/MagicItemRow/WatchFolderRow.swift").read_text()
+room_model = "struct HolkenRoomSummary {" + room_source.split("struct HolkenRoomSummary {", 1)[1]
+room_model = room_model.split("\n/// One authenticated state request", 1)[0]
 tests = r'''
 let cases: [(String?, Bool, HolkenWatchPower)] = [
     ("on", false, .on), ("off", false, .off), ("ON", false, .on),
@@ -27,11 +30,30 @@ for (raw, stale, expected) in cases {
 precondition(HolkenWatchPower.on.title == "På")
 precondition(HolkenWatchPower.off.title == "Av")
 print("PASS: 12 state cases, 24 active/control assertions, 2 labels")
+let rooms: [([String?], Int, Int, Bool, String)] = [
+    ([], 0, 0, false, ""),
+    (["off", "off"], 0, 0, false, "Släckt"),
+    (["on", "off"], 1, 0, true, "1 av 2 tända"),
+    (["on", "on"], 2, 0, true, "2 av 2 tända"),
+    (["on", nil], 1, 1, true, "1 tända · ?"),
+    (["off", "unavailable"], 0, 1, false, "Delvis okänd"),
+    ([nil, "unknown"], 0, 2, false, "Status okänd"),
+]
+for (states, on, unknown, active, label) in rooms {
+    let summary = HolkenRoomSummary(states: states)
+    precondition(summary.total == states.count)
+    precondition(summary.on == on)
+    precondition(summary.unknown == unknown)
+    precondition(summary.isActive == active)
+    precondition(summary.hasUnknown == (unknown > 0))
+    precondition(summary.title == label)
+}
+print("PASS: 7 room cases, 42 room assertions")
 '''
 with tempfile.TemporaryDirectory() as temp:
     file = Path(temp) / "main.swift"
     binary = Path(temp) / "state-tests"
-    file.write_text(model + "\n" + tests)
+    file.write_text(model + "\n" + room_model + "\n" + tests)
     subprocess.run(["swiftc", str(file), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 for path in [
