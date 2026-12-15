@@ -1,0 +1,39 @@
+name: Holken Watch Native Build
+on:
+  push:
+    branches: [holken-watch-v4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  watch-simulator:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check Xcode and watchOS SDK
+        shell: bash
+        run: |
+          if [ -d /Applications/Xcode_27.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          fi
+          xcodebuild -version
+          major=$(xcodebuild -version | awk '/^Xcode / {split($2,a,"."); print a[1]}')
+          test "${major:-0}" -ge 27 || { echo 'Xcode 27+ is required on this runner'; exit 1; }
+          xcrun --sdk watchsimulator --show-sdk-version
+      - name: Build unsigned WatchApp for simulator
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project HomeAssistant.xcodeproj \
+            -scheme WatchApp -configuration Debug \
+            -destination 'generic/platform=watchOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build | tee holken-watch-build.log
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: holken-watch-build-log
+          path: holken-watch-build.log
+          if-no-files-found: ignore
