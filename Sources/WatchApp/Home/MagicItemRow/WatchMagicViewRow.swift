@@ -240,6 +240,7 @@ struct WatchMagicViewRow: View {
     private var holkenActive: Bool { holkenIsPower && holkenPower.isActive }
 
     private var holkenIconColor: UIColor {
+        if compactScene { return UIColor(HolkenWatchPalette.gold) }
         guard holkenIsPower else { return viewModel.iconColor }
         return UIColor(holkenPower.accent)
     }
@@ -395,6 +396,7 @@ extension View {
         return buttonStyle(.plain)
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
+            .frame(minHeight: 44)
             .background {
                 shape.fill(HolkenWatchPalette.surface)
                     .overlay {

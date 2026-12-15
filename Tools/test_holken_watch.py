@@ -2,6 +2,7 @@
 """Compile the production watch power model and parse the patched Swift files."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
@@ -95,10 +96,13 @@ with tempfile.TemporaryDirectory() as temp:
     file = Path(temp) / "main.swift"
     binary = Path(temp) / "state-tests"
     file.write_text(model + "\n" + room_model + "\n" + tests)
-    subprocess.run(["swiftc", str(file), "-o", str(binary)], check=True)
+    # Linux needs libm for Double.rounded() in the extracted production model.
+    linker_flags = ["-Xlinker", "-lm"] if sys.platform.startswith("linux") else []
+    subprocess.run(["swiftc", str(file), *linker_flags, "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 for path in [
     "Home/MagicItemRow/WatchMagicViewRow.swift",
+    "Home/MagicItemRow/WatchMagicViewRowViewModel.swift",
     "Home/MagicItemRow/WatchFolderRow.swift",
     "Home/WatchHomeView.swift",
     "Home/WatchFolderContentView.swift",

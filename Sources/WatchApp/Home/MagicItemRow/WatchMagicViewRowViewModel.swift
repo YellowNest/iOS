@@ -63,6 +63,7 @@ final class WatchMagicViewRowViewModel: ObservableObject {
     }
 
     func executeItem() {
+        guard state == .idle, !showConfirmationDialog else { return }
         // Sensors are on the watch to be read, not run: open their details screen instead.
         guard !isDisplayOnly else {
             showDetails = true
@@ -203,6 +204,11 @@ final class WatchMagicViewRowViewModel: ObservableObject {
     }
 
     func confirmationAction() {
+        guard state == .idle else { return }
+        // Confirmation may have been open while the entity went offline.
+        if item.type == .entity, item.domain == .light || item.domain == .switch {
+            guard HolkenWatchPower.resolve(liveEntity?.state, stale: isStateStale).canControl else { return }
+        }
         executeItemAction()
     }
 
