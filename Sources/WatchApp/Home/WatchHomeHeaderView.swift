@@ -93,11 +93,11 @@ struct WatchHomeHeaderView: View {
                     }
                 }
             } else {
-                HStack(spacing: DesignSystem.Spaces.one) {
+                HStack(spacing: 4) {
                     Image(uiImage: Asset.logo.image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: Constants.headerButtonSize, height: Constants.headerButtonSize)
+                        .frame(width: 19, height: 19)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     Text(verbatim: "Holken")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))

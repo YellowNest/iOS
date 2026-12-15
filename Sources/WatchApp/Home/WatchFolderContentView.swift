@@ -90,7 +90,7 @@ struct WatchFolderContentView: View {
     private var gridContent: some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 2),
-            spacing: DesignSystem.Spaces.one
+            spacing: 7
         ) {
             ForEach((folder?.items ?? []).filter { $0.type != .complication }, id: \.serverUniqueId) { item in
                 if item.type == .area {
@@ -161,7 +161,9 @@ struct WatchFolderContentView: View {
             .buttonStyle(.plain)
             .circularGlassOrLegacyBackground()
             Text(folder?.displayText ?? L10n.Watch.Configuration.Folder.defaultName)
-                .font(.headline)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if isEditing {
                 doneButton

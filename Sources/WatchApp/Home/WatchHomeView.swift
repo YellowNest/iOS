@@ -344,15 +344,54 @@ struct WatchHomeView: View {
         }
     }
 
-    // A rectangular complication has nothing to show inside a 60-point square tile, so the grid holds
-    // only the tileable items and the complications follow it as full-width rows.
+    // Scene-only folders named Scener become a compact shortcut strip, rather than a second
+    // navigation step. The original items and order remain intact in configuration/edit mode.
+    private var holkenSceneFolder: MagicItem? {
+        viewModel.watchConfig.items.first { item in
+            guard item.type == .folder,
+                  item.displayText?.lowercased() == "scener",
+                  let children = item.items, !children.isEmpty else { return false }
+            return children.allSatisfy {
+                $0.type == .scene || ($0.type == .entity && $0.domain == .scene)
+            }
+        }
+    }
+
+    private var holkenGridItems: [MagicItem] {
+        let sceneFolderID = holkenSceneFolder?.serverUniqueId
+        return viewModel.watchConfig.items.filter {
+            $0.type != .complication && $0.serverUniqueId != sceneFolderID
+        }
+    }
+
+    private var holkenSceneStrip: some View {
+        let scenes = holkenSceneFolder?.items ?? []
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(3, max(1, scenes.count))),
+            spacing: 6
+        ) {
+            ForEach(scenes, id: \.serverUniqueId) { item in
+                WatchMagicViewRow(
+                    item: item, itemInfo: viewModel.info(for: item),
+                    layout: .grid, compactScene: true
+                )
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+
+    // Rectangular complications remain full-width rows beneath the Holken grid.
     @ViewBuilder
     private var gridContent: some View {
+        if holkenSceneFolder != nil {
+            holkenSceneStrip
+        }
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 2),
-            spacing: DesignSystem.Spaces.one
+            spacing: 7
         ) {
-            ForEach(viewModel.watchConfig.items.filter { $0.type != .complication }, id: \.serverUniqueId) { item in
+            ForEach(holkenGridItems, id: \.serverUniqueId) { item in
                 if item.type == .folder {
                     WatchFolderRow(item: item, itemInfo: viewModel.info(for: item), layout: .grid)
                 } else if item.type == .area {

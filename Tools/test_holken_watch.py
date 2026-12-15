@@ -30,6 +30,15 @@ for (raw, stale, expected) in cases {
 precondition(HolkenWatchPower.on.title == "På")
 precondition(HolkenWatchPower.off.title == "Av")
 print("PASS: 12 state cases, 24 active/control assertions, 2 labels")
+precondition(HolkenWatchPower.on.subtitle(brightness: 42.6) == "På · 43 %")
+precondition(HolkenWatchPower.on.subtitle(brightness: nil) == "På")
+precondition(HolkenWatchPower.off.subtitle(brightness: 80) == "Av")
+precondition(HolkenWatchPower.stale.subtitle(brightness: 80) == "Inaktuell")
+precondition(HolkenWatchPower.on.subtitle(brightness: 150) == "På · 100 %")
+precondition(HolkenWatchPower.on.subtitle(brightness: -1) == "På · 0 %")
+precondition(HolkenWatchPower.on.subtitle(brightness: .nan) == "På")
+precondition(HolkenWatchPower.on.subtitle(brightness: .infinity) == "På")
+print("PASS: 8 brightness label assertions")
 let rooms: [([String?], Int, Int, Bool, String)] = [
     ([], 0, 0, false, ""),
     (["off", "off"], 0, 0, false, "Släckt"),
@@ -95,6 +104,7 @@ for path in [
     "Home/WatchFolderContentView.swift",
     "Home/WatchHomeHeaderView.swift",
     "Home/EntityDetails/Light/WatchLightControlsView.swift",
+    "Home/EntityDetails/Light/WatchLightControlsViewModel.swift",
     "Utilities/WatchEntityStatePoller.swift",
 ]:
     subprocess.run(["swiftc", "-frontend", "-parse", str(watch / path)], check=True)

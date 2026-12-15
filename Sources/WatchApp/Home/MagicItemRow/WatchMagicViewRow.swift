@@ -8,18 +8,21 @@ struct WatchMagicViewRow: View {
     private let subtitle: String?
     private let areaName: String?
     private let layout: WatchLayout
+    private let compactScene: Bool
 
     init(
         item: MagicItem,
         itemInfo: MagicItem.Info,
         subtitle: String? = nil,
         areaName: String? = nil,
-        layout: WatchLayout = .list
+        layout: WatchLayout = .list,
+        compactScene: Bool = false
     ) {
         self._viewModel = .init(wrappedValue: .init(item: item, itemInfo: itemInfo))
         self.subtitle = subtitle
         self.areaName = areaName
         self.layout = layout
+        self.compactScene = compactScene
     }
 
     var body: some View {
@@ -42,7 +45,11 @@ struct WatchMagicViewRow: View {
                 splitControlsLabel(destination: controlsDestination)
             } else {
                 Button {
-                    viewModel.executeItem()
+                    if layout == .grid, holkenIsPower {
+                        holkenToggle()
+                    } else {
+                        viewModel.executeItem()
+                    }
                 } label: {
                     label
                 }
@@ -79,7 +86,7 @@ struct WatchMagicViewRow: View {
         }
         .modify { view in
             if layout == .grid {
-                view.holkenWatchTileStyle(active: holkenActive)
+                view.holkenWatchTileStyle(active: holkenActive, compact: compactScene)
             } else {
                 view
                     .frame(maxWidth: .infinity)
@@ -199,14 +206,14 @@ struct WatchMagicViewRow: View {
 
     private var gridIcon: some View {
         VStack(spacing: 3) {
-            stateIcon(size: 29)
+            stateIcon(size: compactScene ? 21 : 29)
             Text(verbatim: viewModel.item.name(info: viewModel.itemInfo))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: compactScene ? 10 : 11, weight: .semibold))
                 .foregroundStyle(holkenIsPower && !holkenActive ? HolkenWatchPalette.muted : textColor)
-                .lineLimit(2)
+                .lineLimit(compactScene ? 1 : 2)
                 .minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
-            if let status = holkenStatusText {
+            if !compactScene, let status = holkenStatusText {
                 Text(verbatim: status)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(holkenIsPower ? holkenPower.accent : HolkenWatchPalette.muted)
@@ -218,6 +225,7 @@ struct WatchMagicViewRow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .accessibilityLabel(Text(viewModel.item.name(info: viewModel.itemInfo)))
+        .accessibilityValue(Text(verbatim: holkenStatusText ?? ""))
         .overlay(alignment: .bottomTrailing) { staleStateBadge }
     }
 
@@ -237,7 +245,12 @@ struct WatchMagicViewRow: View {
     }
 
     private var holkenStatusText: String? {
-        if holkenIsPower { return holkenPower.title }
+        if holkenIsPower {
+            let brightness = viewModel.item.domain == .light
+                ? viewModel.liveEntity.flatMap { LightCapabilities(entity: $0).brightnessPercentage }
+                : nil
+            return holkenPower.subtitle(brightness: brightness)
+        }
         return viewModel.displaysState ? viewModel.stateText : nil
     }
 
@@ -261,7 +274,7 @@ struct WatchMagicViewRow: View {
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(viewModel.item.name(info: viewModel.itemInfo)))
-            .accessibilityValue(Text(holkenPower.title))
+            .accessibilityValue(Text(verbatim: holkenStatusText ?? holkenPower.title))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { navigate(.lightControls(viewModel.item)) }
             .accessibilityAction(named: Text("Växla belysning")) { holkenToggle() }
@@ -341,6 +354,12 @@ enum HolkenWatchPower: Equatable {
 
     var canControl: Bool { self == .on || self == .off }
 
+    func subtitle(brightness: Double?) -> String {
+        guard isActive, let brightness, brightness.isFinite else { return title }
+        let bounded = min(100, max(0, brightness))
+        return "\(title) · \(Int(bounded.rounded())) %"
+    }
+
     var title: String {
         switch self {
         case .on: return "På"
@@ -371,8 +390,8 @@ enum HolkenWatchPalette {
 }
 
 extension View {
-    func holkenWatchTileStyle(active: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    func holkenWatchTileStyle(active: Bool, compact: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous)
         return buttonStyle(.plain)
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
