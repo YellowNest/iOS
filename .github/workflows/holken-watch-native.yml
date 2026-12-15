@@ -24,9 +24,6 @@ jobs:
     needs: state-tests
     runs-on: xcode-27
     timeout-minutes: 90
-    env:
-      DERIVED_DATA: ${{ runner.temp }}/holken-derived
-      SOURCE_PACKAGES: ${{ runner.temp }}/holken-packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Check Xcode and watchOS SDK
@@ -34,6 +31,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "DERIVED_DATA=$RUNNER_TEMP/holken-derived" >> "$GITHUB_ENV"
+          echo "SOURCE_PACKAGES=$RUNNER_TEMP/holken-packages" >> "$GITHUB_ENV"
           for candidate in /Applications/Xcode_27.1.app /Applications/Xcode_27.2.app /Applications/Xcode_27.0.app; do
             if [ -d "$candidate/Contents/Developer" ]; then
               sudo xcode-select -s "$candidate/Contents/Developer"
