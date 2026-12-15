@@ -25,6 +25,8 @@ final class WatchEntityStatePoller {
     private var isStale = false
     private var lastUpdate: Date?
     private var startedAt: Date?
+    private var requestID: UUID?
+    private var requestStartedAt: Date?
 
     static let refreshInterval: TimeInterval = 5
     static let staleInterval: TimeInterval = 10
@@ -52,6 +54,7 @@ final class WatchEntityStatePoller {
         // Staleness is measured from this start until a fetch succeeds: keeping the previous run's
         // `lastUpdate` would let an old timestamp flip the badge back on right after restarting.
         lastUpdate = nil
+        entity = nil
         isStale = false
         timer = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             self?.updateStaleness()
@@ -69,6 +72,8 @@ final class WatchEntityStatePoller {
         timer?.invalidate()
         timer = nil
         onChange = nil
+        requestID = nil
+        requestStartedAt = nil
     }
 
     /// One extra fetch shortly from now, to reflect a just-executed action without waiting a whole
@@ -82,12 +87,21 @@ final class WatchEntityStatePoller {
     }
 
     private func fetch() {
+        guard onChange != nil else { return }
+        // Avoid overlapping polls, but recover if a token request never completes.
+        if let requestStartedAt, Current.date().timeIntervalSince(requestStartedAt) < 15 { return }
         guard let server = Current.servers.all.first(where: { $0.identifier.rawValue == serverId }) else {
             return
         }
+        let id = UUID()
+        requestID = id
+        requestStartedAt = Current.date()
         WatchEntityStateFetcher.fetchState(entityId: entityId, server: server) { [weak self] fetched in
-            // `onChange` is nil once stopped, which also drops answers that arrive too late.
-            guard let self, let fetched, onChange != nil else { return }
+            // A response from a previous screen or an expired request must never replace fresh state.
+            guard let self, requestID == id, onChange != nil else { return }
+            requestID = nil
+            requestStartedAt = nil
+            guard let fetched else { return }
             entity = fetched
             lastUpdate = Current.date()
             isStale = false

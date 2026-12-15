@@ -209,7 +209,7 @@ struct WatchMagicViewRow: View {
             if let status = holkenStatusText {
                 Text(verbatim: status)
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(holkenActive ? HolkenWatchPalette.gold : HolkenWatchPalette.muted)
+                    .foregroundStyle(holkenIsPower ? holkenPower.accent : HolkenWatchPalette.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -229,11 +229,11 @@ struct WatchMagicViewRow: View {
         HolkenWatchPower.resolve(viewModel.liveEntity?.state, stale: viewModel.isStateStale)
     }
 
-    private var holkenActive: Bool { holkenIsPower && holkenPower == .on }
+    private var holkenActive: Bool { holkenIsPower && holkenPower.isActive }
 
     private var holkenIconColor: UIColor {
         guard holkenIsPower else { return viewModel.iconColor }
-        return UIColor(holkenActive ? HolkenWatchPalette.gold : HolkenWatchPalette.muted)
+        return UIColor(holkenPower.accent)
     }
 
     private var holkenStatusText: String? {
@@ -242,7 +242,7 @@ struct WatchMagicViewRow: View {
     }
 
     private func holkenToggle() {
-        guard holkenPower == .on || holkenPower == .off, viewModel.state == .idle else { return }
+        guard holkenPower.canControl, viewModel.state == .idle else { return }
         viewModel.executeItem()
     }
 
@@ -338,6 +338,10 @@ enum HolkenWatchPower: Equatable {
         }
     }
 
+    var isActive: Bool { self == .on }
+
+    var canControl: Bool { self == .on || self == .off }
+
     var title: String {
         switch self {
         case .on: return "På"
@@ -349,9 +353,20 @@ enum HolkenWatchPower: Equatable {
     }
 }
 
+extension HolkenWatchPower {
+    var accent: Color {
+        switch self {
+        case .on: return HolkenWatchPalette.gold
+        case .unavailable, .stale: return HolkenWatchPalette.warning
+        case .off, .pending: return HolkenWatchPalette.muted
+        }
+    }
+}
+
 enum HolkenWatchPalette {
     static let gold = Color(red: 228.0 / 255, green: 195.0 / 255, blue: 107.0 / 255)
-    static let muted = Color(red: 0.49, green: 0.51, blue: 0.55)
+    static let muted = Color(red: 0.57, green: 0.59, blue: 0.63)
+    static let warning = Color(red: 0.94, green: 0.59, blue: 0.30)
     static let surface = Color(red: 0.095, green: 0.10, blue: 0.115)
     static let activeSurface = Color(red: 0.19, green: 0.15, blue: 0.085)
 }

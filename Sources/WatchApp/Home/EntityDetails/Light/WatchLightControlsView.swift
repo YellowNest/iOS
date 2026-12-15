@@ -26,20 +26,21 @@ struct WatchLightControlsView: View {
             }
             // No controls until the first snapshot: a toggle rendered before the state is known
             // would show "off" for a light that may well be on.
-            if viewModel.entity != nil {
+            if holkenPower.canControl {
                 Section {
                     Toggle(isOn: powerBinding) {
                         Text(verbatim: L10n.Watch.LightControls.power)
                     }
+                    .tint(HolkenWatchPalette.gold)
                 }
             }
-            if viewModel.capabilities?.supportsBrightness == true {
+            if holkenPower.canControl, viewModel.capabilities?.supportsBrightness == true {
                 brightnessSection
             }
-            if viewModel.capabilities?.supportsColor == true {
+            if holkenPower.canControl, viewModel.capabilities?.supportsColor == true {
                 colorSection
             }
-            if viewModel.capabilities?.supportsColorTemp == true {
+            if holkenPower.canControl, viewModel.capabilities?.supportsColorTemp == true {
                 colorTempSection
             }
         }
@@ -53,31 +54,39 @@ struct WatchLightControlsView: View {
         }
     }
 
+    private var holkenPower: HolkenWatchPower {
+        HolkenWatchPower.resolve(viewModel.entity?.state, stale: viewModel.isStale)
+    }
+
     private var header: some View {
         Section {
             VStack(spacing: DesignSystem.Spaces.half) {
                 Image(uiImage: viewModel.icon.image(
-                    ofSize: .init(width: 24, height: 24),
-                    color: viewModel.iconColor
+                    ofSize: .init(width: 34, height: 34),
+                    color: UIColor(holkenPower.accent)
                 ))
-                .watchRowIconContainer(color: viewModel.iconColor)
-                if let stateText = viewModel.stateText {
+                if holkenPower == .pending {
+                    ProgressView().progressViewStyle(.circular)
+                }
+                Text(verbatim: holkenPower.title)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(holkenPower.accent)
+                    .multilineTextAlignment(.center)
+                if holkenPower.canControl, let stateText = viewModel.stateText {
                     Text(verbatim: stateText)
-                        .font(.title3.bold())
-                        .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.6)
-                } else {
-                    // Pushed before the first state fetch answers — the controls appear as soon
-                    // as the entity's capabilities are known.
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                    Text(verbatim: L10n.Watch.EntityDetails.loading)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                 }
             }
+            .padding(.vertical, 9)
             .frame(maxWidth: .infinity)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(holkenPower.isActive ? HolkenWatchPalette.activeSurface : HolkenWatchPalette.surface)
+            }
+            .animation(.easeInOut(duration: 0.20), value: holkenPower)
             .listRowBackground(Color.clear)
         }
     }
@@ -99,7 +108,7 @@ struct WatchLightControlsView: View {
                 WatchGradientSlider(
                     value: brightnessBinding,
                     range: 0 ... 100,
-                    gradient: [Color(uiColor: .init(hex: "#1A1A1A")), .white]
+                    gradient: [HolkenWatchPalette.surface, HolkenWatchPalette.gold]
                 )
                 Text(verbatim: "\(Int(viewModel.brightnessPercentage))%")
                     .font(.caption2)

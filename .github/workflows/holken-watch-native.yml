@@ -5,18 +5,31 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: holken-watch-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  state-tests:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: python3 Tools/test_holken_watch.py
   watch-simulator:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Check Xcode and watchOS SDK
         shell: bash
         run: |
-          if [ -d /Applications/Xcode_27.1.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
-          fi
+          for candidate in /Applications/Xcode_27.1.app /Applications/Xcode_27.2.app /Applications/Xcode_27.0.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              break
+            fi
+          done
           xcodebuild -version
           major=$(xcodebuild -version | awk '/^Xcode / {split($2,a,"."); print a[1]}')
           test "${major:-0}" -ge 27 || { echo 'Xcode 27+ is required on this runner'; exit 1; }
