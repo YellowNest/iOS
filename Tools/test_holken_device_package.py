@@ -165,6 +165,35 @@ class DevicePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not nested"):
             inspect_pair(self.products)
 
+    def test_reject_watch_version_or_build_mismatch(self):
+        for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+            with self.subTest(key=key):
+                self.write_bundle(self.watch, "io.example.Holken.watchkitapp",
+                                  "WatchOS", "io.example.Holken")
+                info = self.watch / "Info.plist"
+                metadata = plistlib.loads(info.read_bytes())
+                metadata[key] = "2"
+                info.write_bytes(plistlib.dumps(metadata))
+                with self.assertRaisesRegex(ValueError, "Watch app version/build"):
+                    inspect_pair(self.products)
+
+    def test_reject_extension_version_or_build_mismatch(self):
+        for host, platform, identifier in (
+            (self.phone, "iPhoneOS", "io.example.Holken"),
+            (self.watch, "WatchOS", "io.example.Holken.watchkitapp"),
+        ):
+            widget = host / "PlugIns" / "Widgets.appex"
+            for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+                with self.subTest(platform=platform, key=key):
+                    self.write_bundle(widget, identifier + ".widgets", platform)
+                    info = widget / "Info.plist"
+                    metadata = plistlib.loads(info.read_bytes())
+                    metadata[key] = "2"
+                    info.write_bytes(plistlib.dumps(metadata))
+                    with self.assertRaisesRegex(ValueError, "Extension version/build"):
+                        inspect_pair(self.products)
+                    self.write_bundle(widget, identifier + ".widgets", platform)
+
     def test_reject_duplicate_watch(self):
         self.write_bundle(self.phone / "Watch" / "Extra.app", "io.example.Holken.extra",
                           "WatchOS", "io.example.Holken")
