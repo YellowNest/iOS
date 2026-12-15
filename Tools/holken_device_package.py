@@ -163,6 +163,10 @@ def inspect_pair(products):
             "Watch companion identifier does not match the containing iPhone app")
     require(watch_info["CFBundleIdentifier"].startswith(phone_info["CFBundleIdentifier"] + "."),
             "Watch bundle identifier must be nested under the phone bundle identifier")
+    require(all(isinstance(phone_info.get(key), str) and phone_info[key]
+                and watch_info.get(key) == phone_info[key]
+                for key in ("CFBundleShortVersionString", "CFBundleVersion")),
+            "Watch app version/build does not match the containing iPhone app")
     extensions = []
     identifiers = {phone_info["CFBundleIdentifier"], watch_info["CFBundleIdentifier"]}
     for parent, parent_info, platform in (
@@ -173,6 +177,9 @@ def inspect_pair(products):
             identifier = info["CFBundleIdentifier"]
             require(identifier.startswith(parent_info["CFBundleIdentifier"] + "."),
                     f"Extension identifier is not nested under its host: {extension.name}")
+            require(all(info.get(key) == parent_info.get(key)
+                        for key in ("CFBundleShortVersionString", "CFBundleVersion")),
+                    f"Extension version/build does not match its host: {extension.name}")
             require(identifier not in identifiers, f"Duplicate bundle identifier: {identifier}")
             identifiers.add(identifier)
             manifest["host"] = parent_info["CFBundleIdentifier"]
