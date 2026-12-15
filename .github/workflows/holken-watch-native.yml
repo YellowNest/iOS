@@ -36,11 +36,18 @@ jobs:
           # Never trust a cached result for a changed application, project, dependency,
           # resource, build script, or entitlement. Only these three CI-only files may differ.
           echo "reuse_simulator=false" >> "$GITHUB_OUTPUT"
-          if ! git fetch --no-tags --depth=1 origin "$VERIFIED_SHA"; then
+          # The checkout action and container run steps can use different users/HOME.
+          # Trust only the exact GitHub-provided checkout, not arbitrary repositories.
+          git_cmd=(git -c "safe.directory=$GITHUB_WORKSPACE" -C "$GITHUB_WORKSPACE")
+          if [ "$("${git_cmd[@]}" rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "Checkout SHA does not match workflow SHA; require a fresh simulator build"
+            exit 0
+          fi
+          if ! "${git_cmd[@]}" fetch --no-tags --depth=1 origin "$VERIFIED_SHA"; then
             echo "Could not retrieve verified revision; require a fresh simulator build"
             exit 0
           fi
-          if ! git diff --quiet "$VERIFIED_SHA" HEAD -- . \
+          if ! "${git_cmd[@]}" diff --quiet "$VERIFIED_SHA" HEAD -- . \
               ':(exclude).github/workflows/holken-watch-native.yml' \
               ':(exclude)Tools/holken_device_package.py' \
               ':(exclude)Tools/test_holken_device_package.py'; then
