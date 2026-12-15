@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.2.4
     timeout-minutes: 10
+    outputs:
+      reuse_simulator: ${{ steps.verified-source.outputs.reuse_simulator }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install test dependencies
@@ -21,8 +23,61 @@ jobs:
           apt-get install -y --no-install-recommends python3
       - run: python3 Tools/test_holken_watch.py
       - run: python3 Tools/test_holken_device_package.py
+      - name: Check whether an already verified simulator build covers this exact app source
+        id: verified-source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: c9ae7d80f5a9d082689927fbdb9b024e6e6286c8
+          VERIFIED_RUN: "49614471251"
+        run: |
+          set -euo pipefail
+          # Never trust a cached result for a changed application, project, dependency,
+          # resource, build script, or entitlement. Only these three CI-only files may differ.
+          echo "reuse_simulator=false" >> "$GITHUB_OUTPUT"
+          if ! git fetch --no-tags --depth=1 origin "$VERIFIED_SHA"; then
+            echo "Could not retrieve verified revision; require a fresh simulator build"
+            exit 0
+          fi
+          if ! git diff --quiet "$VERIFIED_SHA" HEAD -- . \
+              ':(exclude).github/workflows/holken-watch-native.yml' \
+              ':(exclude)Tools/holken_device_package.py' \
+              ':(exclude)Tools/test_holken_device_package.py'; then
+            echo "Application inputs changed; require a fresh simulator build"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          def get(path):
+              req = urllib.request.Request(
+                  os.environ["GITHUB_API_URL"] + "/repos/" + os.environ["GITHUB_REPOSITORY"] + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json"},
+              )
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+          try:
+              run_id = os.environ["VERIFIED_RUN"]
+              run = get("/actions/runs/" + run_id)
+              jobs = get("/actions/runs/" + run_id + "/jobs?per_page=100")["jobs"]
+              valid = (
+                  run["head_sha"] == os.environ["VERIFIED_SHA"]
+                  and run["conclusion"] == "success"
+                  and any(j["name"] == "watch-simulator" and j["conclusion"] == "success" for j in jobs)
+              )
+          except Exception as exc:
+              print("Unable to verify previous build:", type(exc).__name__)
+              valid = False
+          if valid:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("reuse_simulator=true\n")
+              print("Exact application inputs match successful simulator build", run_id)
+          else:
+              print("Fresh simulator build required")
+          PY
   watch-simulator:
     needs: state-tests
+    if: needs.state-tests.outputs.reuse_simulator != 'true'
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -110,7 +165,8 @@ jobs:
           if-no-files-found: ignore
 
   device-package:
-    needs: watch-simulator
+    needs: [state-tests, watch-simulator]
+    if: ${{ always() && needs.state-tests.result == 'success' && (needs.watch-simulator.result == 'success' || (needs.watch-simulator.result == 'skipped' && needs.state-tests.outputs.reuse_simulator == 'true')) }}
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
