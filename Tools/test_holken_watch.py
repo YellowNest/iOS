@@ -23,7 +23,7 @@ let cases: [(String?, Bool, HolkenWatchPower)] = [
 ]
 for (raw, stale, expected) in cases {
     let result = HolkenWatchPower.resolve(raw, stale: stale)
-    precondition(result == expected, "Wrong state: \\(String(describing: raw)) / \\(stale)")
+    precondition(result == expected, "Wrong state: \(String(describing: raw)) / \(stale)")
     precondition(result.isActive == (expected == .on))
     precondition(result.canControl == (expected == .on || expected == .off))
 }
@@ -35,7 +35,9 @@ let rooms: [([String?], Int, Int, Bool, String)] = [
     (["off", "off"], 0, 0, false, "Släckt"),
     (["on", "off"], 1, 0, true, "1 av 2 tända"),
     (["on", "on"], 2, 0, true, "2 av 2 tända"),
-    (["on", nil], 1, 1, true, "1 tända · ?"),
+    (["on", nil], 1, 1, true, "1 tänd · ?"),
+    (["ON"], 1, 0, true, "Tänd"),
+    (["OFF"], 0, 0, false, "Släckt"),
     (["off", "unavailable"], 0, 1, false, "Delvis okänd"),
     ([nil, "unknown"], 0, 2, false, "Status okänd"),
 ]
@@ -48,7 +50,37 @@ for (states, on, unknown, active, label) in rooms {
     precondition(summary.hasUnknown == (unknown > 0))
     precondition(summary.title == label)
 }
-print("PASS: 7 room cases, 42 room assertions")
+print("PASS: 9 room cases, 54 room assertions")
+func light(_ id: String, _ state: String, _ members: [String] = []) -> [String: Any] {
+    ["entity_id": id, "state": state, "attributes": ["entity_id": members]]
+}
+let payload = [
+    light("light.room", "on", ["light.spots", "light.window"]),
+    light("light.spots", "on", ["light.a", "light.b"]),
+    light("light.a", "on"),
+    light("light.b", "off"),
+    light("light.window", "off"),
+    light("light.unrelated", "on"),
+    light("light.cycleA", "off", ["light.cycleB"]),
+    light("light.cycleB", "off", ["light.cycleA"]),
+    light("light.missing", "on", ["light.absent"]),
+]
+let roots: Set<String> = ["light.room", "light.spots", "light.a", "light.b", "light.window",
+                          "light.cycleA", "light.missing", "light.notfound"]
+let snapshot = HolkenRoomLightingSnapshot(entities: payload, roots: roots)
+func check(_ ids: Set<String>, total: Int, on: Int, unknown: Int) {
+    let summary = HolkenRoomSummary(states: snapshot.leafStates(for: ids))
+    precondition(summary.total == total)
+    precondition(summary.on == on)
+    precondition(summary.unknown == unknown)
+}
+check(["light.room", "light.spots", "light.a", "light.window"], total: 3, on: 1, unknown: 0)
+check(["light.spots"], total: 2, on: 1, unknown: 0)
+check(["light.cycleA"], total: 1, on: 0, unknown: 1)
+check(["light.missing", "light.notfound"], total: 2, on: 0, unknown: 2)
+precondition(snapshot.records["light.unrelated"] == nil)
+precondition(snapshot.covered == roots)
+print("PASS: 14 group expansion assertions")
 '''
 with tempfile.TemporaryDirectory() as temp:
     file = Path(temp) / "main.swift"

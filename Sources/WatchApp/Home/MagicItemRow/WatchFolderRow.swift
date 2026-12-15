@@ -19,7 +19,7 @@ struct WatchFolderRow: View {
     }
 
     private var roomSummary: HolkenRoomSummary {
-        HolkenRoomSummary(states: lightKeys.map { roomStates.state(for: $0) })
+        roomStates.summary(for: lightKeys)
     }
 
     private var roomAccent: Color {
@@ -74,10 +74,9 @@ struct WatchFolderRow: View {
     private var iconColor: UIColor {
         if !lightKeys.isEmpty { return UIColor(roomAccent) }
         if let hex = item.customization?.iconColor {
-            .init(hex: hex)
-        } else {
-            .white
+            return .init(hex: hex)
         }
+        return .white
     }
 
     private var iconView: some View {
@@ -130,10 +129,9 @@ struct WatchFolderRow: View {
             return roomSummary.isActive ? HolkenWatchPalette.activeSurface : HolkenWatchPalette.surface
         }
         if let backgroundColor = item.customization?.backgroundColor {
-            Color(uiColor: .init(hex: backgroundColor))
-        } else {
-            nil
+            return Color(uiColor: .init(hex: backgroundColor))
         }
+        return nil
     }
 }
 
@@ -151,8 +149,9 @@ struct HolkenRoomSummary {
 
     init(states: [String?]) {
         total = states.count
-        on = states.filter { $0 == "on" }.count
-        unknown = states.filter { $0 != "on" && $0 != "off" }.count
+        let normalized = states.map { $0?.lowercased() }
+        on = normalized.filter { $0 == "on" }.count
+        unknown = normalized.filter { $0 != "on" && $0 != "off" }.count
     }
 
     var isActive: Bool { on > 0 }
@@ -161,7 +160,8 @@ struct HolkenRoomSummary {
     var title: String {
         if total == 0 { return "" }
         if on > 0 {
-            return unknown > 0 ? "\(on) tända · ?" : "\(on) av \(total) tända"
+            if unknown > 0 { return on == 1 ? "1 tänd · ?" : "\(on) tända · ?" }
+            return total == 1 ? "Tänd" : "\(on) av \(total) tända"
         }
         if unknown == total { return "Status okänd" }
         if unknown > 0 { return "Delvis okänd" }
@@ -169,30 +169,110 @@ struct HolkenRoomSummary {
     }
 }
 
+/// A group's exposed entity_id attribute is the only membership information we trust.
+struct HolkenRoomLightRecord {
+    let state: String
+    let members: [String]
+}
+
+/// Pure, testable room expansion. Keeps only selected light entities and their dependencies.
+struct HolkenRoomLightingSnapshot {
+    let records: [String: HolkenRoomLightRecord]
+    let covered: Set<String>
+
+    init(entities: [[String: Any]], roots: Set<String>) {
+        var all: [String: HolkenRoomLightRecord] = [:]
+        for entity in entities {
+            guard let id = entity["entity_id"] as? String, id.hasPrefix("light."),
+                  let state = entity["state"] as? String else { continue }
+            let attributes = entity["attributes"] as? [String: Any]
+            let raw = attributes?["entity_id"]
+            let members = (raw as? [String] ?? (raw as? String).map { [$0] } ?? [])
+                .filter { $0.hasPrefix("light.") }
+            all[id] = HolkenRoomLightRecord(state: state.lowercased(), members: members)
+        }
+
+        // Iterative traversal terminates even with cyclic group configurations.
+        var seen = Set<String>()
+        var queue = Array(roots)
+        var selected: [String: HolkenRoomLightRecord] = [:]
+        while let id = queue.popLast() {
+            guard seen.insert(id).inserted, let record = all[id] else { continue }
+            selected[id] = record
+            queue.append(contentsOf: record.members)
+        }
+        records = selected
+        covered = roots
+    }
+
+    /// Count each exposed leaf entity at most once in a room; unknown leaves remain unknown.
+    /// A missing group definition is not guessed, and a cycle is explicitly unknown.
+    func leafStates(for roots: Set<String>) -> [String?] {
+        var leaves: [String: String] = [:]
+        var finished = Set<String>()
+        var visiting = Set<String>()
+        func visit(_ id: String) {
+            if visiting.contains(id) {
+                leaves[id] = "unknown"
+                return
+            }
+            guard finished.insert(id).inserted else { return }
+            guard let record = records[id] else {
+                leaves[id] = "unknown"
+                return
+            }
+            guard !record.members.isEmpty else {
+                leaves[id] = record.state
+                return
+            }
+            visiting.insert(id)
+            for member in record.members.sorted() { visit(member) }
+            visiting.remove(id)
+        }
+        for root in roots.sorted() { visit(root) }
+        return leaves.keys.sorted().map { leaves[$0] }
+    }
+}
+
 /// One authenticated state request per server, shared by every visible room tile.
-/// Retains only the requested lighting states, never the entire HA response.
-/// All observations and published updates run on the main queue.
+/// Retains only selected light states and group dependencies, not the entire HA response.
+/// Observations and published updates run on the main queue.
 final class HolkenRoomStateStore: ObservableObject {
     static let shared = HolkenRoomStateStore()
 
     private struct Snapshot {
-        let states: [String: String]
+        let lighting: HolkenRoomLightingSnapshot
         let receivedAt: Date
+    }
+
+    private struct Request {
+        let id: UUID
+        let startedAt: Date
     }
 
     @Published private var snapshots: [String: Snapshot] = [:]
     private var observers: [UUID: Set<HolkenRoomEntityKey>] = [:]
-    private var requests: [String: UUID] = [:]
+    private var requests: [String: Request] = [:]
     private var timer: Timer?
     private let interval: TimeInterval = 15
     private let maximumAge: TimeInterval = 30
+    private let requestDeadline: TimeInterval = 25
 
     private init() {}
 
-    func state(for key: HolkenRoomEntityKey) -> String? {
-        guard let snapshot = snapshots[key.serverID],
-              Date().timeIntervalSince(snapshot.receivedAt) < maximumAge else { return nil }
-        return snapshot.states[key.entityID]
+    func summary(for keys: Set<HolkenRoomEntityKey>) -> HolkenRoomSummary {
+        let groups = Dictionary(grouping: keys, by: \.serverID)
+        var states: [String?] = []
+        for (serverID, entries) in groups {
+            let ids = Set(entries.map(\.entityID))
+            if let snapshot = snapshots[serverID],
+               Date().timeIntervalSince(snapshot.receivedAt) < maximumAge {
+                states += snapshot.lighting.leafStates(for: ids)
+            } else {
+                states += Array(repeating: nil, count: ids.count)
+            }
+        }
+        return HolkenRoomSummary(states: states)
     }
 
     func observe(_ id: UUID, keys: Set<HolkenRoomEntityKey>) {
@@ -207,17 +287,21 @@ final class HolkenRoomStateStore: ObservableObject {
                 self?.refresh()
             }
         }
-        // Coalesce multiple tile appearances into a single server request.
         DispatchQueue.main.async { [weak self] in self?.refresh(onlyMissing: true) }
     }
 
     func remove(_ id: UUID) {
         observers.removeValue(forKey: id)
+        let activeServers = Set(wanted.keys)
+        for serverID in Array(snapshots.keys) where !activeServers.contains(serverID) {
+            snapshots.removeValue(forKey: serverID)
+        }
+        for serverID in Array(requests.keys) where !activeServers.contains(serverID) {
+            requests.removeValue(forKey: serverID)
+        }
         if observers.isEmpty {
             timer?.invalidate()
             timer = nil
-            requests.removeAll()
-            snapshots.removeAll()
         }
     }
 
@@ -238,51 +322,44 @@ final class HolkenRoomStateStore: ObservableObject {
         for serverID in expired.keys { snapshots.removeValue(forKey: serverID) }
 
         for (serverID, ids) in wanted {
-            if requests[serverID] != nil { continue }
+            if let request = requests[serverID],
+               now.timeIntervalSince(request.startedAt) < requestDeadline { continue }
+            requests.removeValue(forKey: serverID)
             if onlyMissing, let snapshot = snapshots[serverID],
-               ids.isSubset(of: Set(snapshot.states.keys)) { continue }
+               ids.isSubset(of: snapshot.lighting.covered) { continue }
             guard let server = Current.servers.all.first(where: { $0.identifier.rawValue == serverID }) else {
+                snapshots.removeValue(forKey: serverID)
                 continue
             }
             let request = UUID()
-            requests[serverID] = request
+            requests[serverID] = Request(id: request, startedAt: now)
             Task {
                 let payload = try? await HomeAssistantRESTClient.sendForJSON(
                     server: server, path: ["states"], timeout: 8
                 )
-                let entities = payload as? [[String: Any]]
-                // The response contains all accessible states; filter before caching it.
-                var values: [String: String] = [:]
-                if let entities {
-                    for entity in entities {
-                        if let id = entity["entity_id"] as? String, ids.contains(id),
-                           let state = entity["state"] as? String {
-                            values[id] = state
-                        }
-                    }
+                let lighting = (payload as? [[String: Any]]).map {
+                    HolkenRoomLightingSnapshot(entities: $0, roots: ids)
                 }
-                let success = entities != nil
                 DispatchQueue.main.async { [weak self] in
-                    self?.finish(serverID: serverID, request: request, values: success ? values : nil)
+                    self?.finish(serverID: serverID, request: request, lighting: lighting)
                 }
             }
         }
     }
 
-    private func finish(serverID: String, request: UUID, values: [String: String]?) {
-        guard requests[serverID] == request else { return }
+    private func finish(serverID: String, request: UUID, lighting: HolkenRoomLightingSnapshot?) {
+        guard requests[serverID]?.id == request else { return }
         requests.removeValue(forKey: serverID)
         guard let ids = wanted[serverID] else {
             snapshots.removeValue(forKey: serverID)
             return
         }
-        if let values {
-            snapshots[serverID] = Snapshot(
-                states: values.filter { ids.contains($0.key) },
-                receivedAt: Date()
-            )
+        if let lighting {
+            snapshots[serverID] = Snapshot(lighting: lighting, receivedAt: Date())
+            // A room may have appeared while the request was in flight. Fill the new coverage
+            // once; a missing entity in a successful response is already covered as unknown.
+            if !ids.isSubset(of: lighting.covered) { refresh(onlyMissing: true) }
         } else {
-            // A failed request must not paint a room as confidently on or off.
             snapshots.removeValue(forKey: serverID)
         }
     }

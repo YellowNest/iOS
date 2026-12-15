@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: holken-watch-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   state-tests:
+    concurrency:
+      group: holken-watch-state-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
-    container: swift:6.2
+    container: swift:6.2.4
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

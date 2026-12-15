@@ -316,10 +316,9 @@ struct WatchMagicViewRow: View {
             return holkenActive ? HolkenWatchPalette.activeSurface : HolkenWatchPalette.surface
         }
         if let backgroundColor = viewModel.itemInfo.customization?.backgroundColor {
-            Color(uiColor: .init(hex: backgroundColor))
-        } else {
-            nil
+            return Color(uiColor: .init(hex: backgroundColor))
         }
+        return nil
     }
 }
 
