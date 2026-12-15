@@ -20,6 +20,7 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends python3
       - run: python3 Tools/test_holken_watch.py
+      - run: python3 Tools/test_holken_device_package.py
   watch-simulator:
     needs: state-tests
     runs-on: xcode-27
@@ -106,4 +107,90 @@ jobs:
             holken-resolve.log
             holken-watch-build.log
             ${{ runner.temp }}/holken-build.xcresult
+          if-no-files-found: ignore
+
+  device-package:
+    needs: watch-simulator
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select Xcode and validate device SDKs
+        id: sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DERIVED_DATA=$RUNNER_TEMP/holken-device-derived" >> "$GITHUB_ENV"
+          echo "SOURCE_PACKAGES=$RUNNER_TEMP/holken-packages" >> "$GITHUB_ENV"
+          for candidate in /Applications/Xcode_27.1.app /Applications/Xcode_27.2.app /Applications/Xcode_27.0.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              break
+            fi
+          done
+          xcodebuild -version
+          major=$(xcodebuild -version | awk '/^Xcode / {split($2,a,"."); print a[1]}')
+          test "${major:-0}" -ge 27
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk watchos --show-sdk-version
+          echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
+          echo "xcode=$(xcodebuild -version | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+      - name: Restore Swift package downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.SOURCE_PACKAGES }}
+          key: holken-spm-${{ runner.os }}-${{ steps.sdk.outputs.arch }}-${{ steps.sdk.outputs.xcode }}-${{ hashFiles('Package.resolved', 'HomeAssistant.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Resolve device build dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project HomeAssistant.xcodeproj -scheme App-Debug \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES" \
+            -derivedDataPath "$DERIVED_DATA" | tee holken-device-resolve.log
+      - name: Build unsigned iPhone app with embedded Watch app
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project HomeAssistant.xcodeproj \
+            -scheme App-Debug -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES" \
+            -disableAutomaticPackageResolution \
+            -resultBundlePath "$RUNNER_TEMP/holken-device.xcresult" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build | tee holken-device-build.log
+      - name: Validate embedded watch app and package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 Tools/holken_device_package.py \
+            "$DERIVED_DATA/Build/Products/Debug-iphoneos" \
+            "$RUNNER_TEMP/holken-package" --commit "$GITHUB_SHA"
+          (
+            cd "$RUNNER_TEMP/holken-package"
+            ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/Holken-unsigned.ipa"
+          )
+          cp "$RUNNER_TEMP/holken-package/manifest.json" Holken-unsigned-manifest.json
+          unzip -tq Holken-unsigned.ipa
+          shasum -a 256 Holken-unsigned.ipa > Holken-unsigned.ipa.sha256
+      - name: Upload unsigned device package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: holken-unsigned-device-package
+          path: |
+            Holken-unsigned.ipa
+            Holken-unsigned.ipa.sha256
+            Holken-unsigned-manifest.json
+          if-no-files-found: error
+      - name: Upload device build diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: holken-device-build-log
+          path: |
+            holken-device-resolve.log
+            holken-device-build.log
+            ${{ runner.temp }}/holken-device.xcresult
           if-no-files-found: ignore
