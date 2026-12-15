@@ -231,11 +231,8 @@ jobs:
           set -euo pipefail
           python3 Tools/holken_device_package.py \
             "$DERIVED_DATA/Build/Products/Debug-iphoneos" \
-            "$RUNNER_TEMP/holken-package" --commit "$GITHUB_SHA"
-          (
-            cd "$RUNNER_TEMP/holken-package"
-            ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/Holken-unsigned.ipa"
-          )
+            "$RUNNER_TEMP/holken-package" --commit "$GITHUB_SHA" \
+            --ipa "$GITHUB_WORKSPACE/Holken-unsigned.ipa"
           cp "$RUNNER_TEMP/holken-package/manifest.json" Holken-unsigned-manifest.json
           unzip -tq Holken-unsigned.ipa
           shasum -a 256 Holken-unsigned.ipa > Holken-unsigned.ipa.sha256

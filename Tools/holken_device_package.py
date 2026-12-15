@@ -6,6 +6,7 @@ import json
 import plistlib
 import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 
@@ -196,10 +197,35 @@ def stage(products, destination, commit):
     print(json.dumps(manifest, indent=2))
 
 
+def pack_ipa(destination, output):
+    """Emit a portable UTF-8 ZIP, with original names and executable modes.
+
+    macOS ditto can store UTF-8 filename bytes without ZIP's UTF-8 flag.
+    Python/Linux then decodes names as CP437, breaking CFBundleExecutable
+    lookup (e.g. the Debug product "Home Assistant Δ.app").
+    """
+    payload = destination / "Payload"
+    require(payload.is_dir() and not payload.is_symlink(), "Missing staged Payload")
+    paths = sorted(payload.rglob("*"))
+    require(all(not path.is_symlink() and (path.is_dir() or path.is_file()) for path in paths),
+            "Unsupported symlink or special file in staged IPA")
+    with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True) as archive:
+        for path in paths:
+            archive.write(path, path.relative_to(destination).as_posix())
+    with zipfile.ZipFile(output) as archive:
+        for entry in archive.infolist():
+            if not entry.filename.isascii():
+                require(bool(entry.flag_bits & 0x800), f"Missing UTF-8 ZIP flag: {entry.filename}")
+        require(archive.testzip() is None, "Packed IPA failed ZIP/CRC validation")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("products", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--ipa", type=Path, help="Write a UTF-8-safe unsigned IPA")
     args = parser.parse_args()
     stage(args.products, args.destination, args.commit)
+    if args.ipa is not None:
+        pack_ipa(args.destination, args.ipa)

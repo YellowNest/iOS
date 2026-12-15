@@ -2,10 +2,11 @@
 """Exercise the bundle validation without requiring Xcode or a signing identity."""
 import plistlib
 import struct
+import zipfile
 import tempfile
 import unittest
 from pathlib import Path
-from holken_device_package import inspect_pair, stage
+from holken_device_package import inspect_pair, pack_ipa, stage
 
 
 class DevicePackageTests(unittest.TestCase):
@@ -62,6 +63,35 @@ class DevicePackageTests(unittest.TestCase):
         self.assertTrue((dest / "manifest.json").is_file())
         with self.assertRaises(ValueError):
             stage(self.products, dest, "test-commit")
+
+    def test_package_unicode_debug_name(self):
+        new_phone = self.phone.with_name("Home Assistant Δ.app")
+        self.phone.rename(new_phone)
+        info = new_phone / "Info.plist"
+        metadata = plistlib.loads(info.read_bytes())
+        metadata["CFBundleExecutable"] = "Home Assistant Δ"
+        info.write_bytes(plistlib.dumps(metadata))
+        executable = new_phone / "Home Assistant Δ"
+        (new_phone / "App").rename(executable)
+        executable.chmod(0o755)
+        dest = self.root / "stage"
+        stage(self.products, dest, "test-commit")
+        output = self.root / "Holken.ipa"
+        pack_ipa(dest, output)
+        with zipfile.ZipFile(output) as archive:
+            path = "Payload/Home Assistant Δ.app/Home Assistant Δ"
+            entry = archive.getinfo(path)
+            self.assertTrue(entry.flag_bits & 0x800)
+            self.assertEqual((entry.external_attr >> 16) & 0o777, 0o755)
+            self.assertEqual(archive.read(path), executable.read_bytes())
+            self.assertIsNone(archive.testzip())
+
+    def test_package_refuses_symlink(self):
+        dest = self.root / "stage"
+        stage(self.products, dest, "test-commit")
+        (dest / "Payload" / "link").symlink_to("/nonexistent")
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            pack_ipa(dest, self.root / "Holken.ipa")
 
     def test_reject_simulator(self):
         self.write_bundle(self.watch, "io.example.Holken.watchkitapp", "WatchSimulator", "io.example.Holken")
