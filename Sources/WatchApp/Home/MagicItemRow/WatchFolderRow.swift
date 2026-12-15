@@ -16,7 +16,7 @@ struct WatchFolderRow: View {
         }
         .modify { view in
             if layout == .grid {
-                view.watchHomeItemGridStyle(tint: backgroundForWatchItem)
+                view.holkenWatchTileStyle(active: false)
             } else {
                 view
                     .frame(maxWidth: .infinity)
@@ -64,11 +64,22 @@ struct WatchFolderRow: View {
     }
 
     private var gridIcon: some View {
-        Image(uiImage: item.icon(info: itemInfo).image(
-            ofSize: .init(width: 28, height: 28),
-            color: iconColor
-        ))
-        .foregroundStyle(Color(uiColor: iconColor))
+        VStack(spacing: 3) {
+            Image(uiImage: item.icon(info: itemInfo).image(
+                ofSize: .init(width: 29, height: 29),
+                color: UIColor(HolkenWatchPalette.gold)
+            ))
+            Text(verbatim: item.name(info: itemInfo))
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+            Text(verbatim: "\(item.items?.count ?? 0) enheter")
+                .font(.system(size: 9))
+                .foregroundStyle(HolkenWatchPalette.muted)
+        }
+        .padding(5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .accessibilityLabel(Text(item.name(info: itemInfo)))

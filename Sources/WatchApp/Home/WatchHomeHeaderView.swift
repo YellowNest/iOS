@@ -99,6 +99,10 @@ struct WatchHomeHeaderView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: Constants.headerButtonSize, height: Constants.headerButtonSize)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
+                    Text(verbatim: "Holken")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     if iPhoneNotReachable {
                         Image(systemSymbol: .iphoneSlash)
                             .foregroundStyle(.secondary)

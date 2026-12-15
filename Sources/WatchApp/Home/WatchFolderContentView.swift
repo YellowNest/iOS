@@ -66,7 +66,7 @@ struct WatchFolderContentView: View {
 
     @ViewBuilder
     private var itemsContent: some View {
-        if !isEditing, viewModel.watchConfig.resolvedLayout == .grid {
+        if !isEditing {
             gridContent
         } else {
             listItems
@@ -89,7 +89,7 @@ struct WatchFolderContentView: View {
     @ViewBuilder
     private var gridContent: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 60), spacing: DesignSystem.Spaces.one)],
+            columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 2),
             spacing: DesignSystem.Spaces.one
         ) {
             ForEach((folder?.items ?? []).filter { $0.type != .complication }, id: \.serverUniqueId) { item in
