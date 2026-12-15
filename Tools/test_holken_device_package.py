@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the bundle validation without requiring Xcode or a signing identity."""
 import plistlib
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,16 @@ class DevicePackageTests(unittest.TestCase):
         self.write_bundle(self.watch, "io.example.Holken.watchkitapp", "WatchOS", "io.example.Holken")
 
     @staticmethod
+    def macho(platform, cpu=None):
+        target = {"iPhoneOS": 2, "WatchOS": 4, "WatchSimulator": 9}[platform]
+        if cpu is None:
+            cpu = 0x0200000C if platform == "WatchOS" else 0x0100000C
+        # A minimal structural test fixture, not a runnable Mach-O executable.
+        header = struct.pack("<IIIIIIII", 0xFEEDFACF, cpu, 0, 2, 1, 24, 0, 0)
+        command = struct.pack("<IIIIII", 0x32, 24, target, 0x001A0000, 0x001B0000, 0)
+        return header + command
+
+    @staticmethod
     def write_bundle(path, identifier, platform, companion=None):
         path.mkdir(parents=True, exist_ok=True)
         info = {
@@ -31,7 +42,7 @@ class DevicePackageTests(unittest.TestCase):
         if companion is not None:
             info["WKCompanionAppBundleIdentifier"] = companion
         (path / "Info.plist").write_bytes(plistlib.dumps(info))
-        (path / "App").write_bytes(b"fixture")
+        (path / "App").write_bytes(DevicePackageTests.macho(platform))
 
     def test_valid_pair(self):
         phone, manifest = inspect_pair(self.products)
@@ -40,6 +51,9 @@ class DevicePackageTests(unittest.TestCase):
         self.assertFalse(manifest["signed"])
         self.assertFalse(manifest["installable"])
         self.assertEqual(len(manifest["watch"]["executable_sha256"]), 64)
+        self.assertEqual(manifest["phone"]["macho_slices"][0]["architecture"], "arm64")
+        self.assertEqual(manifest["watch"]["macho_slices"][0]["architecture"], "arm64_32")
+        self.assertEqual(manifest["watch"]["macho_slices"][0]["platform"], 4)
 
     def test_stage(self):
         dest = self.root / "stage"
@@ -67,6 +81,58 @@ class DevicePackageTests(unittest.TestCase):
     def test_reject_missing_executable(self):
         (self.watch / "App").unlink()
         with self.assertRaisesRegex(ValueError, "Missing executable"):
+            inspect_pair(self.products)
+
+    def test_reject_simulator_disguised_by_plist(self):
+        (self.watch / "App").write_bytes(self.macho("WatchSimulator"))
+        with self.assertRaisesRegex(ValueError, "Wrong Mach-O platform"):
+            inspect_pair(self.products)
+
+    def test_reject_non_macho(self):
+        (self.watch / "App").write_bytes(b"not an executable")
+        with self.assertRaisesRegex(ValueError, "Invalid Mach-O magic"):
+            inspect_pair(self.products)
+
+    def test_reject_wrong_cpu(self):
+        (self.phone / "App").write_bytes(self.macho("iPhoneOS", 0x01000007))
+        with self.assertRaisesRegex(ValueError, "Wrong device CPU"):
+            inspect_pair(self.products)
+
+    def test_reject_truncated_load_command(self):
+        (self.watch / "App").write_bytes(self.macho("WatchOS")[:-1])
+        with self.assertRaisesRegex(ValueError, "Invalid Mach-O load command table"):
+            inspect_pair(self.products)
+
+    def test_universal_watch(self):
+        first = self.macho("WatchOS", 0x0200000C)
+        second = self.macho("WatchOS", 0x0100000C)
+        table = struct.pack(">II", 0xCAFEBABE, 2)
+        table += struct.pack(">IIIII", 0x0200000C, 0, 48, len(first), 0)
+        table += struct.pack(">IIIII", 0x0100000C, 0, 48 + len(first), len(second), 0)
+        (self.watch / "App").write_bytes(table + first + second)
+        _, manifest = inspect_pair(self.products)
+        self.assertEqual([x["architecture"] for x in manifest["watch"]["macho_slices"]],
+                         ["arm64_32", "arm64"])
+
+    def test_reject_overlapping_universal_slices(self):
+        first = self.macho("WatchOS")
+        table = struct.pack(">II", 0xCAFEBABE, 2)
+        table += struct.pack(">IIIII", 0x0200000C, 0, 48, len(first), 0) * 2
+        (self.watch / "App").write_bytes(table + first)
+        with self.assertRaisesRegex(ValueError, "Overlapping universal slices"):
+            inspect_pair(self.products)
+
+    def test_watch_widget_extension(self):
+        widget = self.watch / "PlugIns" / "Widgets.appex"
+        self.write_bundle(widget, "io.example.Holken.watchkitapp.widgets", "WatchOS")
+        _, manifest = inspect_pair(self.products)
+        self.assertEqual(manifest["extensions"][0]["host"], "io.example.Holken.watchkitapp")
+        self.assertEqual(manifest["extensions"][0]["platform"], "WatchOS")
+
+    def test_reject_wrong_extension_host(self):
+        widget = self.watch / "PlugIns" / "Widgets.appex"
+        self.write_bundle(widget, "io.other.widgets", "WatchOS")
+        with self.assertRaisesRegex(ValueError, "not nested"):
             inspect_pair(self.products)
 
     def test_reject_duplicate_watch(self):
