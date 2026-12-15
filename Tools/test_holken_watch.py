@@ -111,6 +111,32 @@ precondition(HolkenGlyphCatalog.key(entityID: "light.kok_fonsterlampa", icon: "m
 precondition(HolkenGlyphCatalog.key(entityID: "light.other", icon: "holken:globe-lamp") == "globe-lamp")
 precondition(HolkenGlyphCatalog.key(entityID: "light.other", icon: "mdi:lamp") == nil)
 print("PASS: 35 original SVG path and mapping assertions")
+let originalHashes: [String: UInt32] = [
+    "table-lamp": 0x275b13c9, "window-lamp": 0xd294015a,
+    "pendant": 0x2a937dc2, "living-room-pendant": 0x30ed0672,
+    "globe-lamp": 0x106db200, "nymane-spotlight": 0x0150565e,
+    "daikin-sensira-ftxf35e": 0x2121ec94,
+]
+for (name, expected) in originalHashes {
+    let path = HolkenGlyphCatalog.source[name]!
+    let hash = path.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+    precondition(hash == expected, name)
+}
+print("PASS: 7 original path checksum assertions")
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.00000001 }
+let black = HolkenGlassTone(rgb: 0)
+let white = HolkenGlassTone(rgb: 0xffffff)
+precondition(black.mixed(with: white, weight: 0) == black)
+precondition(black.mixed(with: white, weight: 1) == white)
+precondition(black.mixed(with: white, weight: -1) == black)
+precondition(black.mixed(with: white, weight: 2) == white)
+precondition(near(black.mixed(with: white, weight: 0.26).red, 0.26))
+precondition(near(HolkenGlassTone.active[0].red, (39 * 0.74 + 228 * 0.26) / 255))
+precondition(near(HolkenGlassTone.active[1].green, (42 * 0.62 + 195 * 0.38) / 255))
+precondition(near(HolkenGlassTone.active[2].blue, (37 * 0.70 + 107 * 0.30) / 255))
+precondition(near(HolkenGlassTone.rim.red, (112 * 0.58 + 228 * 0.42) / 255))
+precondition(near(HolkenGlassTone.rest.red, ((32 * 0.84 + 9 * 0.16) * 0.72 + 13 * 0.28) / 255))
+print("PASS: 10 dark-glass material assertions")
 '''
 with tempfile.TemporaryDirectory() as temp:
     file = Path(temp) / "main.swift"

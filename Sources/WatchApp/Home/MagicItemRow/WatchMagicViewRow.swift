@@ -383,6 +383,45 @@ enum HolkenWatchPower: Equatable {
     }
 }
 
+/// sRGB color mixing shared with the Holken dark-glass CSS material.
+struct HolkenGlassTone: Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    init(rgb: UInt32) {
+        red = Double((rgb >> 16) & 255) / 255
+        green = Double((rgb >> 8) & 255) / 255
+        blue = Double(rgb & 255) / 255
+    }
+
+    private init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    func mixed(with other: Self, weight: Double) -> Self {
+        let w = min(1, max(0, weight))
+        return Self(
+            red: red * (1 - w) + other.red * w,
+            green: green * (1 - w) + other.green * w,
+            blue: blue * (1 - w) + other.blue * w
+        )
+    }
+
+    static let gold = Self(rgb: 0xE4C36B)
+    static let active = [
+        Self(rgb: 0x27313A).mixed(with: gold, weight: 0.26),
+        Self(rgb: 0x1F2A33).mixed(with: gold, weight: 0.38),
+        Self(rgb: 0x151D25).mixed(with: gold, weight: 0.30),
+    ]
+    static let rest = Self(rgb: 0x202020)
+        .mixed(with: Self(rgb: 0x090E13), weight: 0.16)
+        .mixed(with: Self(rgb: 0x0D141A), weight: 0.28)
+    static let rim = Self(rgb: 0x708392).mixed(with: gold, weight: 0.42)
+}
+
 extension HolkenWatchPower {
     var accent: Color {
         switch self {
@@ -393,12 +432,16 @@ extension HolkenWatchPower {
     }
 }
 
+extension HolkenGlassTone {
+    var color: Color { Color(red: red, green: green, blue: blue) }
+}
+
 enum HolkenWatchPalette {
     static let gold = Color(red: 228.0 / 255, green: 195.0 / 255, blue: 107.0 / 255)
     static let muted = Color(red: 0.57, green: 0.59, blue: 0.63)
     static let warning = Color(red: 0.94, green: 0.59, blue: 0.30)
-    static let surface = Color(red: 0.095, green: 0.10, blue: 0.115)
-    static let activeSurface = Color(red: 0.19, green: 0.15, blue: 0.085)
+    static let surface = HolkenGlassTone.rest.color
+    static let activeSurface = HolkenGlassTone.active[1].color
 }
 
 extension View {
@@ -412,22 +455,41 @@ extension View {
                 shape.fill(HolkenWatchPalette.surface)
                     .overlay {
                         if active {
-                            shape.fill(RadialGradient(
-                                colors: [HolkenWatchPalette.gold.opacity(0.32), HolkenWatchPalette.activeSurface],
-                                center: .top, startRadius: 0, endRadius: 85
+                            shape.fill(LinearGradient(
+                                stops: [
+                                    .init(color: HolkenGlassTone.active[0].color, location: 0),
+                                    .init(color: HolkenGlassTone.active[1].color, location: 0.53),
+                                    .init(color: HolkenGlassTone.active[2].color, location: 1),
+                                ],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
                             ))
                         }
+                    }
+                    .overlay {
+                        shape.fill(RadialGradient(
+                            colors: [.white.opacity(active ? 0.18 : 0.09), .clear],
+                            center: UnitPoint(x: 0.35, y: 0),
+                            startRadius: 0, endRadius: compact ? 25 : 45
+                        ))
+                    }
+                    .overlay {
+                        shape.fill(LinearGradient(
+                            colors: [.white.opacity(active ? 0.03 : 0.025), .clear, .black.opacity(0.13)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
                     }
                     .allowsHitTesting(false)
             }
             .overlay {
                 shape.strokeBorder(
-                    active ? HolkenWatchPalette.gold.opacity(0.38) : Color.white.opacity(0.08),
+                    active ? HolkenGlassTone.rim.color.opacity(0.85) : Color.white.opacity(0.05),
                     lineWidth: 1
                 )
                 .allowsHitTesting(false)
             }
             .clipShape(shape)
+            .shadow(color: active ? HolkenWatchPalette.gold.opacity(0.22) : .black.opacity(0.22),
+                    radius: active ? 5 : 2, x: 0, y: 1)
             .contentShape(shape)
             .animation(.easeInOut(duration: 0.20), value: active)
     }
