@@ -61,10 +61,20 @@ struct WatchLightControlsView: View {
     private var header: some View {
         Section {
             VStack(spacing: DesignSystem.Spaces.half) {
-                Image(uiImage: viewModel.icon.image(
-                    ofSize: .init(width: 34, height: 34),
-                    color: UIColor(holkenPower.accent)
-                ))
+                if let key = HolkenGlyphCatalog.key(
+                    entityID: viewModel.item.id,
+                    icon: viewModel.item.customization?.icon ?? viewModel.itemInfo.iconName
+                ), let commands = HolkenGlyphCatalog.commands[key] {
+                    HolkenWatchGlyph(commands: commands)
+                        .fill(holkenPower.accent)
+                        .frame(width: 34, height: 34)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(uiImage: viewModel.icon.image(
+                        ofSize: .init(width: 34, height: 34),
+                        color: UIColor(holkenPower.accent)
+                    ))
+                }
                 if holkenPower == .pending {
                     ProgressView().progressViewStyle(.circular)
                 }

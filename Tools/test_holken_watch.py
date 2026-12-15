@@ -14,6 +14,8 @@ model = "enum HolkenWatchPower: Equatable {" + model.split("\nextension HolkenWa
 room_source = (watch / "Home/MagicItemRow/WatchFolderRow.swift").read_text()
 room_model = "struct HolkenRoomSummary {" + room_source.split("struct HolkenRoomSummary {", 1)[1]
 room_model = room_model.split("\n/// One authenticated state request", 1)[0]
+glyph_model = source.split("// MARK: - Holken SVG silhouettes", 1)[1]
+glyph_model = glyph_model.split("// MARK: - Native vector rendering", 1)[0]
 tests = r'''
 let cases: [(String?, Bool, HolkenWatchPower)] = [
     ("on", false, .on), ("off", false, .off), ("ON", false, .on),
@@ -91,11 +93,29 @@ check(["light.missing", "light.notfound"], total: 2, on: 0, unknown: 2)
 precondition(snapshot.records["light.unrelated"] == nil)
 precondition(snapshot.covered == roots)
 print("PASS: 14 group expansion assertions")
+precondition(HolkenGlyphCatalog.source.count == 7)
+precondition(HolkenGlyphCatalog.commands.count == 7)
+for (key, commands) in HolkenGlyphCatalog.commands {
+    precondition(commands.first?.code == "M", key)
+    precondition(commands.last?.code == "Z", key)
+    precondition(commands.count > 5, key)
+}
+let implicit = HolkenSVGParser.parse("M1 2 3 4H5V6Q7 8 9 10C1 2 3 4 5 6Z")
+precondition(implicit?.map(\.code) == ["M", "L", "H", "V", "Q", "C", "Z"])
+precondition(implicit?[1].values == [3, 4])
+for bad in ["L1 2", "M1", "M1 2Z3", "M1 2A4 5", "M1 2<script>", "M1 2L1e99 1"] {
+    precondition(HolkenSVGParser.parse(bad) == nil)
+}
+precondition(HolkenGlyphCatalog.key(entityID: "light.example_rum_fonsterlampa", icon: "mdi:lamp") == "table-lamp")
+precondition(HolkenGlyphCatalog.key(entityID: "light.kok_fonsterlampa", icon: "mdi:lamp") == "window-lamp")
+precondition(HolkenGlyphCatalog.key(entityID: "light.other", icon: "holken:globe-lamp") == "globe-lamp")
+precondition(HolkenGlyphCatalog.key(entityID: "light.other", icon: "mdi:lamp") == nil)
+print("PASS: 35 original SVG path and mapping assertions")
 '''
 with tempfile.TemporaryDirectory() as temp:
     file = Path(temp) / "main.swift"
     binary = Path(temp) / "state-tests"
-    file.write_text(model + "\n" + room_model + "\n" + tests)
+    file.write_text("import Foundation\n" + model + "\n" + room_model + "\n" + glyph_model + "\n" + tests)
     # Linux needs libm for Double.rounded() in the extracted production model.
     linker_flags = ["-Xlinker", "-lm"] if sys.platform.startswith("linux") else []
     subprocess.run(["swiftc", str(file), *linker_flags, "-o", str(binary)], check=True)
