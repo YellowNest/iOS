@@ -1,7 +1,7 @@
-name: Holken Watch Native Build
+name: Holken Watch Optimized Device Build
 on:
   push:
-    branches: [holken-watch-v4]
+    branches: [holken-watch-v4-optimized]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,8 +29,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERIFIED_SHA: c9ae7d80f5a9d082689927fbdb9b024e6e6286c8
-          VERIFIED_RUN: "49614471251"
+          VERIFIED_SHA: bd523d44f6a0d2649aa0ff5faa3a98fc21f521d2
+          VERIFIED_RUN: "49637590347"
         run: |
           set -euo pipefail
           # Never trust a cached result for a changed application, project, dependency,
@@ -224,6 +224,8 @@ jobs:
             -disableAutomaticPackageResolution \
             -resultBundlePath "$RUNNER_TEMP/holken-device.xcresult" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            SWIFT_OPTIMIZATION_LEVEL=-Osize GCC_OPTIMIZATION_LEVEL=s \
+            ENABLE_DEBUG_DYLIB=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
             build | tee holken-device-build.log
       - name: Validate embedded watch app and package unsigned IPA
         shell: bash
@@ -239,7 +241,7 @@ jobs:
       - name: Upload unsigned device package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: holken-unsigned-device-package
+          name: holken-unsigned-device-package-optimized
           path: |
             Holken-unsigned.ipa
             Holken-unsigned.ipa.sha256
